@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # Write is only for publishing the APK to the demo pre-release below
+  contents: write
 
 jobs:
   build:
@@ -50,9 +51,26 @@ jobs:
       - name: Run download queue unit tests
         run: ./gradlew :app:testDebugUnitTest --tests "eu.kanade.tachiyomi.ui.download.*"
 
+      - name: Name the APK
+        run: cp app/build/outputs/apk/debug/*arm64-v8a*.apk komikku-demo.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: komikku-demo-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*arm64-v8a*.apk
+          path: komikku-demo.apk
           if-no-files-found: error
+
+      # One pre-release always holds the newest build, so its download link never changes:
+      # https://github.com/<owner>/komikku/releases/download/demo-build/komikku-demo.apk
+      - name: Publish to the demo pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete demo-build --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create demo-build komikku-demo.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Komikku demo build ($GITHUB_REF_NAME)" \
+            --notes "Debug build of ${GITHUB_SHA::7} from $GITHUB_REF_NAME (run $GITHUB_RUN_NUMBER). Installs as app.komikku.dev, next to the regular Komikku."
