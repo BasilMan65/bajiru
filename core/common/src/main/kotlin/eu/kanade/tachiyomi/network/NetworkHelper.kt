@@ -76,13 +76,10 @@ import kotlin.random.Random
             PREF_DOH_SHECAN -> builder.dohShecan()
             else -> builder
         }
-
-        // KMK -->
-        // Extensions build their clients from this one, so sources and downloads use the proxy too
-        preferences.proxyOrNull()?.let { builder.proxy(it) }
+            // KMK -->
+            // Extensions build their clients from this one, so sources and downloads use the proxy too
+            .apply { preferences.proxyOrNull()?.let { proxy(it) } }
         // KMK <--
-
-        builder
     }
 
     /* SY --> */ open /* SY <-- */ val client /* KMK --> */ by lazy /* KMK <-- */ {

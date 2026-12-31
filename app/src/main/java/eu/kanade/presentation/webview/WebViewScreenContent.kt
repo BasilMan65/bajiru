@@ -186,7 +186,7 @@ fun WebViewScreenContent(
                 if (url.startsWith("intent://")) return true
 
                 // KMK -->
-                if (adBlockOn.value && view != null && request != null && request.isForMainFrame) {
+                if (adBlockOn.value && view != null && request.isForMainFrame) {
                     if (adBlocker.isBlockedHost(request.url?.host)) {
                         onBlocked(view)
                         return true
