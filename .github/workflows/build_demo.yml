@@ -19,6 +19,9 @@ jobs:
   build:
     name: Build debug APK
     runs-on: 'ubuntu-24.04'
+    env:
+      # Where the Android Gradle plugin looks for its debug signing key
+      ANDROID_USER_HOME: /home/runner/.android
 
     steps:
       - name: Clone repo
@@ -32,12 +35,22 @@ jobs:
           java-version-file: .github/.java-version
           distribution: temurin
 
-      # Reuse one debug signing key across runs, so a new APK installs over the previous one
+      # Reuse one debug signing key across runs, so a new APK installs over the previous one.
+      # GitHub drops caches unused for 7 days; after that the key changes and the app must be reinstalled once.
       - name: Restore debug signing key
+        id: debug-key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+          path: /home/runner/.android/debug.keystore
+          key: android-debug-keystore-v2
+
+      - name: Create debug signing key
+        if: steps.debug-key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          keytool -genkeypair -keystore "$ANDROID_USER_HOME/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Set up gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
