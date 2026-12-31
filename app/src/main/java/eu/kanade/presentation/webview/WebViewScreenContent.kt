@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.webview.adblock.AdBlocker
+import eu.kanade.tachiyomi.util.system.VpnShortcut
 import eu.kanade.tachiyomi.util.system.getHtml
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
@@ -113,6 +115,7 @@ fun WebViewScreenContent(
     var showCloudflareHelp by remember { mutableStateOf(false) }
 
     // KMK -->
+    val localContext = LocalContext.current
     val adBlocker = remember { Injekt.get<AdBlocker>() }
     val networkPreferences = remember { Injekt.get<NetworkPreferences>() }
     val adBlockPreference = remember { networkPreferences.adBlockWebView() }
@@ -330,6 +333,10 @@ fun WebViewScreenContent(
                                             adBlockPreference.set(!adBlockEnabled)
                                             navigator.reload()
                                         },
+                                    ),
+                                    AppBar.OverflowAction(
+                                        title = stringResource(KMR.strings.action_open_vpn),
+                                        onClick = { VpnShortcut.open(localContext, networkPreferences.vpnAppPackage().get()) },
                                     ),
                                     // KMK <--
                                 ).builder().apply {

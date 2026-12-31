@@ -270,4 +270,23 @@
     <string name="webview_leave_site_message">This page is trying to send you to %1$s. Ad scripts often do this right after a tap.</string>
     <string name="action_open_site">Open</string>
     <string name="action_stay_on_page">Stay here</string>
+    <!-- Proxy and VPN -->
+    <string name="pref_category_proxy_vpn">Proxy &amp; VPN</string>
+    <string name="pref_proxy_enabled">Use a proxy</string>
+    <string name="pref_proxy_enabled_summary">Sends sources, downloads and WebView through this proxy. Other apps aren\'t affected</string>
+    <string name="pref_proxy_type">Proxy type</string>
+    <string name="pref_proxy_host">Proxy host</string>
+    <string name="pref_proxy_port">Proxy port</string>
+    <string name="pref_proxy_test">Test connection</string>
+    <string name="pref_proxy_test_summary">Shows the IP address and country that sites see</string>
+    <string name="proxy_test_running">Testing…</string>
+    <string name="proxy_test_result">Sites see you as %1$s (%2$s)</string>
+    <string name="proxy_test_failed">Connection failed: %1$s</string>
+    <string name="proxy_port_invalid">Enter a port between 1 and 65535</string>
+    <string name="pref_vpn_app">VPN app</string>
+    <string name="pref_vpn_app_system">Android VPN settings</string>
+    <string name="pref_open_vpn">Open VPN</string>
+    <string name="vpn_status_active">A VPN is active on this device</string>
+    <string name="vpn_status_inactive">No VPN is active on this device</string>
+    <string name="action_open_vpn">Open VPN app</string>
 </resources>

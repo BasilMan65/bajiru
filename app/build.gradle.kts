@@ -301,6 +301,7 @@ dependencies {
     implementation(libs.haze)
     implementation(compose.colorpicker)
     implementation(projects.flagkit)
+    implementation(androidx.webkit)
     // KMK <--
 
     // Logging

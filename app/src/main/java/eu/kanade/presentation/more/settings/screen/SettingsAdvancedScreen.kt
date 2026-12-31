@@ -67,6 +67,8 @@ import eu.kanade.tachiyomi.ui.webview.adblock.AdBlocker
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.GLUtil
+import eu.kanade.tachiyomi.util.system.ProxyCheck
+import eu.kanade.tachiyomi.util.system.VpnShortcut
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import eu.kanade.tachiyomi.util.system.isShizukuInstalled
@@ -190,6 +192,9 @@ object SettingsAdvancedScreen : SearchableSettings {
             getBackgroundActivityGroup(),
             getDataGroup(),
             getNetworkGroup(networkPreferences = networkPreferences),
+            // KMK -->
+            getProxyVpnGroup(networkPreferences = networkPreferences),
+            // KMK <--
             getLibraryGroup(libraryPreferences = libraryPreferences),
             // SY -->
             getDownloadsGroup(downloadPreferences = downloadPreferences),
@@ -403,6 +408,95 @@ object SettingsAdvancedScreen : SearchableSettings {
             ),
         )
     }
+
+    // KMK -->
+    @Composable
+    private fun getProxyVpnGroup(
+        networkPreferences: NetworkPreferences,
+    ): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val proxyEnabled by networkPreferences.proxyEnabled().collectAsState()
+        val vpnApps = remember { VpnShortcut.installedVpnApps(context) }
+        val vpnActive = remember { VpnShortcut.isVpnActive(context) }
+        var proxyCheckResult by remember { mutableStateOf<String?>(null) }
+        val proxyCheckRunning = stringResource(KMR.strings.proxy_test_running)
+        val requiresRestart: suspend (Any) -> Boolean = {
+            context.toast(MR.strings.requires_app_restart)
+            true
+        }
+
+        return Preference.PreferenceGroup(
+            title = stringResource(KMR.strings.pref_category_proxy_vpn),
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.proxyEnabled(),
+                    title = stringResource(KMR.strings.pref_proxy_enabled),
+                    subtitle = stringResource(KMR.strings.pref_proxy_enabled_summary),
+                    onValueChanged = requiresRestart,
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = networkPreferences.proxyType(),
+                    entries = persistentMapOf(
+                        NetworkPreferences.PROXY_TYPE_HTTP to "HTTP",
+                        NetworkPreferences.PROXY_TYPE_SOCKS to "SOCKS5",
+                    ),
+                    title = stringResource(KMR.strings.pref_proxy_type),
+                    enabled = proxyEnabled,
+                    onValueChanged = requiresRestart,
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = networkPreferences.proxyHost(),
+                    title = stringResource(KMR.strings.pref_proxy_host),
+                    enabled = proxyEnabled,
+                    onValueChanged = requiresRestart,
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = networkPreferences.proxyPort(),
+                    title = stringResource(KMR.strings.pref_proxy_port),
+                    enabled = proxyEnabled,
+                    onValueChanged = { value ->
+                        val valid = value.trim().toIntOrNull()?.let { it in 1..65535 } == true
+                        context.toast(if (valid) MR.strings.requires_app_restart else KMR.strings.proxy_port_invalid)
+                        valid
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_proxy_test),
+                    subtitle = proxyCheckResult ?: stringResource(KMR.strings.pref_proxy_test_summary),
+                    onClick = {
+                        scope.launch {
+                            proxyCheckResult = proxyCheckRunning
+                            proxyCheckResult = try {
+                                val result = ProxyCheck.run(networkPreferences.proxyOrNull())
+                                context.stringResource(KMR.strings.proxy_test_result, result.ip, result.country)
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                context.stringResource(
+                                    KMR.strings.proxy_test_failed,
+                                    e.message ?: e.javaClass.simpleName,
+                                )
+                            }
+                        }
+                    },
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = networkPreferences.vpnAppPackage(),
+                    entries = (mapOf("" to stringResource(KMR.strings.pref_vpn_app_system)) + vpnApps)
+                        .toImmutableMap(),
+                    title = stringResource(KMR.strings.pref_vpn_app),
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_open_vpn),
+                    subtitle = stringResource(
+                        if (vpnActive) KMR.strings.vpn_status_active else KMR.strings.vpn_status_inactive,
+                    ),
+                    onClick = { VpnShortcut.open(context, networkPreferences.vpnAppPackage().get()) },
+                ),
+            ),
+        )
+    }
+    // KMK <--
 
     @Composable
     private fun getLibraryGroup(
