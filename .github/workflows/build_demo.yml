@@ -67,6 +67,18 @@ jobs:
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/*arm64-v8a*.apk komikku-demo.apk
 
+      # Fails the build instead of publishing an APK that wouldn't install over the previous one
+      - name: Check the APK uses the cached signing key
+        run: |
+          key_sha=$(keytool -list -v -keystore "$ANDROID_USER_HOME/debug.keystore" -storepass android \
+            -alias androiddebugkey | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //' | tr -d ':' | tr 'A-F' 'a-f')
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          apk_sha=$("$apksigner" verify --print-certs komikku-demo.apk | grep 'certificate SHA-256 digest' \
+            | head -1 | sed 's/.*digest: //')
+          echo "Key: $key_sha"
+          echo "APK: $apk_sha"
+          test -n "$key_sha" && test "$key_sha" = "$apk_sha"
+
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
