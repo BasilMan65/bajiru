@@ -97,6 +97,23 @@ class DownloadManager(
         downloader.stop()
     }
 
+    // KMK -->
+    /**
+     * Chapter ids of downloads paused one by one from the download queue.
+     */
+    val pausedChapterIds
+        get() = downloader.pausedChapterIds
+
+    /**
+     * Pauses or resumes single downloads. Resuming also starts the downloader, since asking for a
+     * chapter to resume means wanting it downloaded.
+     */
+    fun setDownloadsPaused(downloads: List<Download>, paused: Boolean) {
+        downloader.setPaused(downloads, paused)
+        if (!paused) startDownloads()
+    }
+    // KMK <--
+
     /**
      * Returns the download from queue if the chapter is queued for download
      * else it will return null which means that the chapter is not queued for download
@@ -111,6 +128,9 @@ class DownloadManager(
         val existingDownload = getQueuedDownloadOrNull(chapterId)
         // If not in queue try to start a new download
         val toAdd = existingDownload ?: runBlocking { Download.fromChapterId(chapterId) } ?: return
+        // KMK -->
+        downloader.setPaused(listOf(toAdd), false)
+        // KMK <--
         queueState.value.toMutableList().apply {
             existingDownload?.let { remove(it) }
             add(0, toAdd)

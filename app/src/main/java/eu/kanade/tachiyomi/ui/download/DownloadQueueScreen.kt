@@ -1,15 +1,18 @@
 package eu.kanade.tachiyomi.ui.download
 
-import android.view.LayoutInflater
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +27,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,16 +34,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.ViewCompat
-import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.LinearLayoutManager
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -49,17 +45,18 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.components.NestedMenuItem
-import eu.kanade.presentation.theme.colorscheme.AndroidViewColorScheme
+import eu.kanade.presentation.download.DownloadQueueActions
+import eu.kanade.presentation.download.DownloadQueueContent
 import eu.kanade.presentation.util.Screen
-import eu.kanade.tachiyomi.databinding.DownloadListBinding
+import eu.kanade.tachiyomi.data.download.model.Download
 import kotlinx.collections.immutable.persistentListOf
-import tachiyomi.core.common.util.lang.launchUI
+import tachiyomi.domain.download.model.DownloadQueueGrouping
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
-import kotlin.math.roundToInt
 
 object DownloadQueueScreen : Screen() {
     @Suppress("unused")
@@ -68,7 +65,6 @@ object DownloadQueueScreen : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
-        val scope = rememberCoroutineScope()
         val screenModel = rememberScreenModel {
             DownloadQueueScreenModel(
                 // KMK -->
@@ -76,10 +72,20 @@ object DownloadQueueScreen : Screen() {
                 // KMK <--
             )
         }
-        val downloadList by screenModel.state.collectAsState()
+        // KMK -->
+        // The Compose list replaced the RecyclerView (DownloadAdapter) that used screenModel.state
+        val groups by screenModel.groups.collectAsState()
+        val grouping by screenModel.grouping.collectAsState()
+        val pausedChapterIds by screenModel.pausedChapterIds.collectAsState()
+        val selection by screenModel.selection.collectAsState()
+        val lazyListState = rememberLazyListState()
         val downloadCount by remember {
-            derivedStateOf { downloadList.sumOf { it.subItems.size } }
+            derivedStateOf { groups.sumOf { it.downloads.size } }
         }
+        val actions = remember(screenModel) { screenModel.toQueueActions() }
+
+        BackHandler(enabled = selection.isNotEmpty(), onBack = screenModel::clearSelection)
+        // KMK <--
 
         val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
         var fabExpanded by remember { mutableStateOf(true) }
@@ -106,7 +112,17 @@ object DownloadQueueScreen : Screen() {
         }
 
         Scaffold(
-            topBar = {
+            topBar = topBar@{
+                // KMK -->
+                if (selection.isNotEmpty()) {
+                    DownloadQueueSelectionAppBar(
+                        selectedCount = selection.size,
+                        screenModel = screenModel,
+                        navigateUp = navigator::pop,
+                    )
+                    return@topBar
+                }
+                // KMK <--
                 AppBar(
                     titleContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -130,7 +146,29 @@ object DownloadQueueScreen : Screen() {
                     },
                     navigateUp = navigator::pop,
                     actions = {
-                        if (downloadList.isNotEmpty()) {
+                        if (/* KMK --> */ groups /* KMK <-- */.isNotEmpty()) {
+                            // KMK -->
+                            var groupingExpanded by remember { mutableStateOf(false) }
+                            DropdownMenu(
+                                expanded = groupingExpanded,
+                                onDismissRequest = { groupingExpanded = false },
+                            ) {
+                                DownloadQueueGrouping.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(text = stringResource(option.titleRes)) },
+                                        onClick = {
+                                            groupingExpanded = false
+                                            screenModel.setGrouping(option)
+                                        },
+                                        trailingIcon = {
+                                            if (option == grouping) {
+                                                Icon(imageVector = Icons.Outlined.Check, contentDescription = null)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            // KMK <--
                             var sortExpanded by remember { mutableStateOf(false) }
                             val onDismissRequest = { sortExpanded = false }
                             DropdownMenu(
@@ -143,20 +181,24 @@ object DownloadQueueScreen : Screen() {
                                         DropdownMenuItem(
                                             text = { Text(text = stringResource(MR.strings.action_newest)) },
                                             onClick = {
-                                                screenModel.reorderQueue(
-                                                    { it.download.chapter.dateUpload },
+                                                // KMK -->
+                                                screenModel.sortWithinGroups(
+                                                    { it.chapter.dateUpload },
                                                     true,
                                                 )
+                                                // KMK <--
                                                 closeMenu()
                                             },
                                         )
                                         DropdownMenuItem(
                                             text = { Text(text = stringResource(MR.strings.action_oldest)) },
                                             onClick = {
-                                                screenModel.reorderQueue(
-                                                    { it.download.chapter.dateUpload },
+                                                // KMK -->
+                                                screenModel.sortWithinGroups(
+                                                    { it.chapter.dateUpload },
                                                     false,
                                                 )
+                                                // KMK <--
                                                 closeMenu()
                                             },
                                         )
@@ -168,20 +210,24 @@ object DownloadQueueScreen : Screen() {
                                         DropdownMenuItem(
                                             text = { Text(text = stringResource(MR.strings.action_asc)) },
                                             onClick = {
-                                                screenModel.reorderQueue(
-                                                    { it.download.chapter.chapterNumber },
+                                                // KMK -->
+                                                screenModel.sortWithinGroups(
+                                                    { it.chapter.chapterNumber },
                                                     false,
                                                 )
+                                                // KMK <--
                                                 closeMenu()
                                             },
                                         )
                                         DropdownMenuItem(
                                             text = { Text(text = stringResource(MR.strings.action_desc)) },
                                             onClick = {
-                                                screenModel.reorderQueue(
-                                                    { it.download.chapter.chapterNumber },
+                                                // KMK -->
+                                                screenModel.sortWithinGroups(
+                                                    { it.chapter.chapterNumber },
                                                     true,
                                                 )
+                                                // KMK <--
                                                 closeMenu()
                                             },
                                         )
@@ -191,6 +237,13 @@ object DownloadQueueScreen : Screen() {
 
                             AppBarActions(
                                 persistentListOf(
+                                    // KMK -->
+                                    AppBar.Action(
+                                        title = stringResource(KMR.strings.download_queue_group_by),
+                                        icon = Icons.Outlined.Layers,
+                                        onClick = { groupingExpanded = true },
+                                    ),
+                                    // KMK <--
                                     AppBar.Action(
                                         title = stringResource(MR.strings.action_sort),
                                         icon = Icons.AutoMirrored.Outlined.Sort,
@@ -235,13 +288,14 @@ object DownloadQueueScreen : Screen() {
                     },
                     expanded = fabExpanded,
                     modifier = Modifier.animateFloatingActionButton(
-                        visible = downloadList.isNotEmpty(),
+                        visible = /* KMK --> */ groups /* KMK <-- */.isNotEmpty() &&
+                            /* KMK --> */ selection.isEmpty() /* KMK <-- */,
                         alignment = Alignment.BottomEnd,
                     ),
                 )
             },
         ) { contentPadding ->
-            if (downloadList.isEmpty()) {
+            if (/* KMK --> */ groups /* KMK <-- */.isEmpty()) {
                 EmptyScreen(
                     stringRes = MR.strings.information_no_downloads,
                     modifier = Modifier.padding(contentPadding),
@@ -249,58 +303,92 @@ object DownloadQueueScreen : Screen() {
                 return@Scaffold
             }
 
-            val density = LocalDensity.current
-            val layoutDirection = LocalLayoutDirection.current
-            val left = with(density) { contentPadding.calculateLeftPadding(layoutDirection).toPx().roundToInt() }
-            val top = with(density) { contentPadding.calculateTopPadding().toPx().roundToInt() }
-            val right = with(density) { contentPadding.calculateRightPadding(layoutDirection).toPx().roundToInt() }
-            val bottom = with(density) { contentPadding.calculateBottomPadding().toPx().roundToInt() }
-
             // KMK -->
-            val colorScheme = AndroidViewColorScheme(MaterialTheme.colorScheme)
-            // KMK <--
-
             Box(modifier = Modifier.nestedScroll(nestedScrollConnection)) {
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth(),
-                    factory = { context ->
-                        screenModel.controllerBinding = DownloadListBinding.inflate(LayoutInflater.from(context))
-                        screenModel.adapter = DownloadAdapter(
-                            screenModel.listener,
-                            // KMK -->
-                            colorScheme,
-                            // KMK <--
-                        )
-                        screenModel.controllerBinding.root.adapter = screenModel.adapter
-                        screenModel.adapter?.isHandleDragEnabled = true
-                        screenModel.controllerBinding.root.layoutManager = LinearLayoutManager(context)
-
-                        ViewCompat.setNestedScrollingEnabled(screenModel.controllerBinding.root, true)
-
-                        scope.launchUI {
-                            screenModel.getDownloadStatusFlow()
-                                .collect(screenModel::onStatusChange)
-                        }
-                        scope.launchUI {
-                            screenModel.getDownloadProgressFlow()
-                                .collect(screenModel::onUpdateDownloadedPages)
-                        }
-
-                        screenModel.controllerBinding.root
-                    },
-                    update = {
-                        screenModel.controllerBinding.root
-                            .updatePadding(
-                                left = left,
-                                top = top,
-                                right = right,
-                                bottom = bottom,
-                            )
-
-                        screenModel.adapter?.updateDataSet(downloadList)
-                    },
+                DownloadQueueContent(
+                    groups = groups,
+                    showHeaders = grouping != DownloadQueueGrouping.NONE,
+                    pausedChapterIds = pausedChapterIds,
+                    selection = selection,
+                    lazyListState = lazyListState,
+                    contentPadding = contentPadding,
+                    actions = actions,
                 )
             }
+            // KMK <--
         }
     }
 }
+
+// KMK -->
+@Composable
+private fun DownloadQueueSelectionAppBar(
+    selectedCount: Int,
+    screenModel: DownloadQueueScreenModel,
+    navigateUp: () -> Unit,
+) {
+    AppBar(
+        title = stringResource(MR.strings.label_download_queue),
+        navigateUp = navigateUp,
+        actionModeCounter = selectedCount,
+        onCancelActionMode = screenModel::clearSelection,
+        actionModeActions = {
+            AppBarActions(
+                persistentListOf(
+                    AppBar.Action(
+                        title = stringResource(MR.strings.action_select_all),
+                        icon = Icons.Outlined.SelectAll,
+                        onClick = screenModel::selectAll,
+                    ),
+                    AppBar.Action(
+                        title = stringResource(MR.strings.action_pause),
+                        icon = Icons.Outlined.Pause,
+                        onClick = { screenModel.setSelectedPaused(true) },
+                    ),
+                    AppBar.Action(
+                        title = stringResource(MR.strings.action_resume),
+                        icon = Icons.Filled.PlayArrow,
+                        onClick = { screenModel.setSelectedPaused(false) },
+                    ),
+                    AppBar.OverflowAction(
+                        title = stringResource(MR.strings.action_select_inverse),
+                        onClick = screenModel::invertSelection,
+                    ),
+                    AppBar.OverflowAction(
+                        title = stringResource(MR.strings.action_move_to_top),
+                        onClick = { screenModel.moveSelected(toTop = true) },
+                    ),
+                    AppBar.OverflowAction(
+                        title = stringResource(MR.strings.action_move_to_bottom),
+                        onClick = { screenModel.moveSelected(toTop = false) },
+                    ),
+                    AppBar.OverflowAction(
+                        title = stringResource(MR.strings.action_cancel),
+                        onClick = screenModel::cancelSelected,
+                    ),
+                ),
+            )
+        },
+    )
+}
+
+private val DownloadQueueGrouping.titleRes
+    get() = when (this) {
+        DownloadQueueGrouping.SERIES -> KMR.strings.download_queue_group_series
+        DownloadQueueGrouping.SOURCE -> KMR.strings.download_queue_group_source
+        DownloadQueueGrouping.NONE -> KMR.strings.download_queue_group_none
+    }
+
+private fun DownloadQueueScreenModel.toQueueActions() = object : DownloadQueueActions {
+    override fun onReorder(groups: List<DownloadQueueGroup>) = reorderGroups(groups)
+    override fun onMove(download: Download, move: QueueMove) = moveDownload(download, move)
+    override fun onMoveGroup(group: DownloadQueueGroup, move: QueueMove) = moveGroup(group, move)
+    override fun onTogglePause(download: Download) = togglePaused(download)
+    override fun onToggleGroupPause(group: DownloadQueueGroup) = toggleGroupPaused(group)
+    override fun onCancel(download: Download) = cancel(listOf(download))
+    override fun onCancelGroup(group: DownloadQueueGroup) = cancel(group.downloads)
+    override fun onShowManga(mangaId: Long) = showManga(mangaId)
+    override fun onToggleSelection(download: Download) = toggleSelection(download)
+    override fun onToggleGroupSelection(group: DownloadQueueGroup) = toggleGroupSelection(group)
+}
+// KMK <--

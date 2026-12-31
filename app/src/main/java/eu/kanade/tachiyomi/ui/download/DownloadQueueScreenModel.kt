@@ -10,19 +10,27 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import tachiyomi.domain.download.model.DownloadQueueGrouping
+import tachiyomi.domain.download.service.DownloadPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -35,6 +43,187 @@ class DownloadQueueScreenModel(
 
     private val _state = MutableStateFlow(emptyList<DownloadHeaderItem>())
     val state = _state.asStateFlow()
+
+    // KMK -->
+    private val downloadPreferences: DownloadPreferences = Injekt.get()
+    private val groupingPreference = downloadPreferences.downloadQueueGrouping()
+
+    val grouping: StateFlow<DownloadQueueGrouping> = groupingPreference.stateIn(screenModelScope)
+
+    /**
+     * The queue as the screen shows it. Reorders are applied to this order, so after any move the real queue
+     * matches what the user sees.
+     */
+    val groups: StateFlow<ImmutableList<DownloadQueueGroup>> = combine(
+        downloadManager.queueState,
+        grouping,
+    ) { downloads, currentGrouping -> downloads.toGroups(currentGrouping) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            screenModelScope,
+            SharingStarted.Eagerly,
+            downloadManager.queueState.value.toGroups(groupingPreference.get()),
+        )
+
+    val pausedChapterIds: StateFlow<Set<Long>> = downloadManager.pausedChapterIds
+
+    private val _selection = MutableStateFlow<Set<Long>>(emptySet())
+
+    /**
+     * Chapter ids of the selected rows.
+     */
+    val selection = _selection.asStateFlow()
+
+    init {
+        // Finished or cancelled downloads leave the selection too
+        screenModelScope.launch {
+            downloadManager.queueState.collect { downloads ->
+                val queuedIds = downloads.mapTo(mutableSetOf()) { it.chapter.id }
+                _selection.update { it intersect queuedIds }
+            }
+        }
+    }
+
+    fun setGrouping(grouping: DownloadQueueGrouping) {
+        groupingPreference.set(grouping)
+    }
+
+    fun moveDownload(download: Download, move: QueueMove) {
+        applyOrder(
+            groups.value.flatMap { group ->
+                val index = group.downloads.indexOf(download)
+                if (index == -1) group.downloads else group.downloads.moved(index, move)
+            },
+        )
+    }
+
+    fun moveGroup(group: DownloadQueueGroup, move: QueueMove) {
+        val current = groups.value
+        val index = current.indexOfFirst { it.key == group.key }
+        applyOrder(current.moved(index, move).flatMap { it.downloads })
+    }
+
+    /**
+     * Moves the selected rows to the top or bottom. When grouped, their groups move with them.
+     */
+    fun moveSelected(toTop: Boolean) {
+        val selected = selection.value
+        applyOrder(displayedQueue().movedToEdge(toTop) { it.chapter.id in selected })
+    }
+
+    /**
+     * Applies the result of a drag and drop, where rows only move inside their own group.
+     */
+    fun reorderGroups(groups: List<DownloadQueueGroup>) {
+        applyOrder(groups.flatMap { it.downloads })
+    }
+
+    fun <R : Comparable<R>> sortWithinGroups(selector: (Download) -> R, reverse: Boolean) {
+        applyOrder(
+            groups.value.flatMap { group ->
+                group.downloads.sortedBy(selector).let { if (reverse) it.reversed() else it }
+            },
+        )
+    }
+
+    fun togglePaused(download: Download) {
+        val isPaused = download.chapter.id in pausedChapterIds.value
+        downloadManager.setDownloadsPaused(listOf(download), paused = !isPaused)
+    }
+
+    /**
+     * Pauses the whole group, or resumes it when every row in it is already paused.
+     */
+    fun toggleGroupPaused(group: DownloadQueueGroup) {
+        val allPaused = group.downloads.all { it.chapter.id in pausedChapterIds.value }
+        downloadManager.setDownloadsPaused(group.downloads, paused = !allPaused)
+    }
+
+    fun setSelectedPaused(paused: Boolean) {
+        downloadManager.setDownloadsPaused(selectedDownloads(), paused)
+        clearSelection()
+    }
+
+    fun cancelSelected() {
+        cancel(selectedDownloads())
+        clearSelection()
+    }
+
+    fun toggleSelection(download: Download) {
+        val chapterId = download.chapter.id
+        _selection.update { if (chapterId in it) it - chapterId else it + chapterId }
+    }
+
+    fun toggleGroupSelection(group: DownloadQueueGroup) {
+        val chapterIds = group.downloads.mapTo(mutableSetOf()) { it.chapter.id }
+        _selection.update { if (it.containsAll(chapterIds)) it - chapterIds else it + chapterIds }
+    }
+
+    fun selectAll() {
+        _selection.value = displayedQueue().mapTo(mutableSetOf()) { it.chapter.id }
+    }
+
+    fun invertSelection() {
+        val selected = selection.value
+        _selection.value = displayedQueue()
+            .filterNot { it.chapter.id in selected }
+            .mapTo(mutableSetOf()) { it.chapter.id }
+    }
+
+    fun clearSelection() {
+        _selection.value = emptySet()
+    }
+
+    private fun displayedQueue(): List<Download> = groups.value.flatMap { it.downloads }
+
+    private fun selectedDownloads(): List<Download> {
+        val selected = selection.value
+        return displayedQueue().filter { it.chapter.id in selected }
+    }
+
+    /**
+     * Reordering restarts running downloads, so skip it when nothing changes.
+     */
+    private fun applyOrder(downloads: List<Download>) {
+        if (downloads != downloadManager.queueState.value) {
+            downloadManager.reorderQueue(downloads)
+        }
+    }
+
+    private fun List<Download>.toGroups(grouping: DownloadQueueGrouping): ImmutableList<DownloadQueueGroup> {
+        if (isEmpty()) return persistentListOf()
+        return when (grouping) {
+            DownloadQueueGrouping.SERIES -> groupInQueueOrder(this) { it.manga.id }.map { (mangaId, downloads) ->
+                val first = downloads.first()
+                DownloadQueueGroup(
+                    key = "series-$mangaId",
+                    title = first.manga.title,
+                    subtitle = first.source.name,
+                    mangaId = mangaId,
+                    downloads = downloads.toImmutableList(),
+                )
+            }
+            DownloadQueueGrouping.SOURCE -> groupInQueueOrder(this) { it.source.id }.map { (sourceId, downloads) ->
+                DownloadQueueGroup(
+                    key = "source-$sourceId",
+                    title = downloads.first().source.name,
+                    subtitle = null,
+                    mangaId = null,
+                    downloads = downloads.toImmutableList(),
+                )
+            }
+            DownloadQueueGrouping.NONE -> listOf(
+                DownloadQueueGroup(
+                    key = "all",
+                    title = "",
+                    subtitle = null,
+                    mangaId = null,
+                    downloads = toImmutableList(),
+                ),
+            )
+        }.toImmutableList()
+    }
+    // KMK <--
 
     lateinit var controllerBinding: DownloadListBinding
 

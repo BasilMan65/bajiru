@@ -240,4 +240,20 @@
     <string name="pref_discord_show_download_button_summary">Displays a button to download the app</string>
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
+    <!-- Download queue: grouping, per-chapter pause, priority -->
+    <string name="download_queue_group_by">Group by</string>
+    <string name="download_queue_group_series">Series</string>
+    <string name="download_queue_group_source">Source</string>
+    <string name="download_queue_group_none">None (exact queue order)</string>
+    <string name="download_queue_waiting">Waiting</string>
+    <string name="download_queue_downloading">Downloading</string>
+    <string name="download_queue_paused_count">%1$d paused</string>
+    <string name="download_queue_pause_group">Pause group</string>
+    <string name="download_queue_resume_group">Resume group</string>
+    <string name="download_queue_move_group_up">Move group up</string>
+    <string name="download_queue_move_group_down">Move group down</string>
+    <string name="download_queue_move_group_to_top">Move group to top</string>
+    <string name="download_queue_move_group_to_bottom">Move group to bottom</string>
+    <string name="download_queue_select_group">Select group</string>
+    <string name="download_queue_cancel_group">Cancel group</string>
 </resources>

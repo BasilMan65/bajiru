@@ -101,6 +101,19 @@ class Downloader(
     private val _queueState = MutableStateFlow<List<Download>>(emptyList())
     val queueState = _queueState.asStateFlow()
 
+    // KMK -->
+    private val pausedChapterIdsPref = downloadPreferences.pausedChapterIds()
+
+    /**
+     * Chapter ids of queued downloads paused one by one. They keep their place in the queue, but the downloader
+     * skips them when it picks what to download next.
+     */
+    private val _pausedChapterIds = MutableStateFlow(
+        pausedChapterIdsPref.get().mapNotNull { it.toLongOrNull() }.toSet(),
+    )
+    val pausedChapterIds = _pausedChapterIds.asStateFlow()
+    // KMK <--
+
     /**
      * Notifier for the downloader state and progress.
      */
@@ -125,6 +138,10 @@ class Downloader(
         launchNow {
             val chapters = async { store.restore() }
             addAllToQueue(chapters.await())
+            // KMK -->
+            // Drop pauses for chapters that are no longer queued (finished or cancelled while the app was closed)
+            forgetPausedNotInQueue()
+            // KMK <--
         }
     }
 
@@ -147,6 +164,11 @@ class Downloader(
         pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
 
         isPaused = false
+
+        // KMK -->
+        // With only individually paused downloads left there is nothing to run
+        if (pending.isNotEmpty() && pending.all { it.chapter.id in pausedChapterIds.value }) return false
+        // KMK <--
 
         launchDownloaderJob()
 
@@ -197,7 +219,44 @@ class Downloader(
 
         internalClearQueue()
         notifier.dismissProgress()
+        // KMK -->
+        forgetPaused(_pausedChapterIds.value)
+        // KMK <--
     }
+
+    // KMK -->
+    /**
+     * Pauses or resumes single downloads without touching the rest of the queue. A paused download that was
+     * mid-chapter keeps the pages it already saved and continues from there when resumed.
+     */
+    fun setPaused(downloads: List<Download>, paused: Boolean) {
+        if (downloads.isEmpty()) return
+        val chapterIds = downloads.mapTo(mutableSetOf()) { it.chapter.id }
+        _pausedChapterIds.update { if (paused) it + chapterIds else it - chapterIds }
+        savePausedChapterIds()
+
+        // Nothing left that is allowed to run: behave like the global pause button
+        if (paused && isRunning && areAllDownloadsFinished()) {
+            pause()
+            stop()
+        }
+    }
+
+    private fun forgetPaused(chapterIds: Collection<Long>) {
+        if (chapterIds.none { it in _pausedChapterIds.value }) return
+        _pausedChapterIds.update { it - chapterIds.toSet() }
+        savePausedChapterIds()
+    }
+
+    private fun forgetPausedNotInQueue() {
+        val queuedIds = queueState.value.mapTo(mutableSetOf()) { it.chapter.id }
+        forgetPaused(_pausedChapterIds.value.filterNot { it in queuedIds })
+    }
+
+    private fun savePausedChapterIds() {
+        pausedChapterIdsPref.set(_pausedChapterIds.value.mapTo(mutableSetOf()) { it.toString() })
+    }
+    // KMK <--
 
     /**
      * Prepares the subscriptions to start downloading.
@@ -209,11 +268,18 @@ class Downloader(
             val activeDownloadsFlow = combine(
                 queueState,
                 downloadPreferences.parallelSourceLimit().changes(),
-            ) { a, b -> a to b }.transformLatest { (queue, parallelCount) ->
+                // KMK -->
+                pausedChapterIds,
+            ) { a, b, c -> Triple(a, b, c) }.transformLatest { (queue, parallelCount, paused) ->
+                // KMK <--
                 while (true) {
                     val activeDownloads = queue.asSequence()
                         // Ignore completed downloads, leave them in the queue
                         .filter { it.status.value <= Download.State.DOWNLOADING.value }
+                        // KMK -->
+                        // Paused downloads keep their place but give their source's slot to the next chapter
+                        .filter { it.chapter.id !in paused }
+                        // KMK <--
                         .groupBy { it.source }
                         .toList()
                         .take(parallelCount)
@@ -240,6 +306,14 @@ class Downloader(
                     downloadJobsToStop.forEach { (download, job) ->
                         job.cancel()
                         downloadJobs.remove(download)
+                        // KMK -->
+                        // It lost its slot (paused, or another chapter moved ahead): show it as waiting again
+                        job.invokeOnCompletion {
+                            if (download.status == Download.State.DOWNLOADING) {
+                                download.status = Download.State.QUEUE
+                            }
+                        }
+                        // KMK <--
                     }
 
                     val downloadsToStart = activeDownloads.filter { it !in downloadJobs }
@@ -697,7 +771,10 @@ class Downloader(
      * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
      */
     private fun areAllDownloadsFinished(): Boolean {
-        return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
+        return queueState.value.none {
+            it.status.value <= Download.State.DOWNLOADING.value /* KMK --> */ &&
+                it.chapter.id !in pausedChapterIds.value /* KMK <-- */
+        }
     }
 
     private fun addAllToQueue(downloads: List<Download>) {
@@ -718,6 +795,9 @@ class Downloader(
             }
             it - download
         }
+        // KMK -->
+        forgetPaused(listOf(download.chapter.id))
+        // KMK <--
     }
 
     private inline fun removeFromQueueIf(predicate: (Download) -> Boolean) {
@@ -731,6 +811,9 @@ class Downloader(
             }
             queue - downloads.toSet()
         }
+        // KMK -->
+        forgetPausedNotInQueue()
+        // KMK <--
     }
 
     fun removeFromQueue(chapters: List<Chapter>) {

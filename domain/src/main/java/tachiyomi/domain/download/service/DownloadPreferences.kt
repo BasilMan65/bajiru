@@ -1,6 +1,9 @@
 package tachiyomi.domain.download.service
 
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.getEnum
+import tachiyomi.domain.download.model.DownloadQueueGrouping
 
 class DownloadPreferences(
     private val preferenceStore: PreferenceStore,
@@ -47,6 +50,20 @@ class DownloadPreferences(
 
     // KMK -->
     fun downloadCacheRenewInterval() = preferenceStore.getInt("download_cache_renew_interval", 1)
+
+    /**
+     * Chapter ids of queued downloads that were paused one by one. They keep their place in the queue but the
+     * downloader skips them. App state (not backed up) because chapter ids differ between devices.
+     */
+    fun pausedChapterIds() = preferenceStore.getStringSet(
+        Preference.appStateKey("download_paused_chapter_ids"),
+        emptySet(),
+    )
+
+    fun downloadQueueGrouping() = preferenceStore.getEnum(
+        "download_queue_grouping",
+        DownloadQueueGrouping.SERIES,
+    )
     // KMK <--
 
     companion object {
