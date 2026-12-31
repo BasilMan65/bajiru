@@ -14,8 +14,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.source.AndroidSourceManager
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
+import eu.kanade.tachiyomi.ui.webview.adblock.AdBlocker
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.GLUtil
@@ -78,6 +81,7 @@ import exh.util.toAnnotatedString
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import logcat.LogPriority
@@ -104,6 +108,8 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 object SettingsAdvancedScreen : SearchableSettings {
     @Suppress("unused")
@@ -272,6 +278,25 @@ object SettingsAdvancedScreen : SearchableSettings {
         val userAgentPref = networkPreferences.defaultUserAgent()
         val userAgent by userAgentPref.collectAsState()
 
+        // KMK -->
+        val scope = rememberCoroutineScope()
+        val adBlocker = remember { Injekt.get<AdBlocker>() }
+        val adBlockLastUpdated by networkPreferences.adBlockLastUpdated().collectAsState()
+        var adBlockCount by remember { mutableIntStateOf(adBlocker.blockedHostCount) }
+        LaunchedEffect(Unit) {
+            adBlocker.load()
+            adBlockCount = adBlocker.blockedHostCount
+        }
+        val adBlockStatus = if (adBlockLastUpdated > 0 && adBlocker.hasDownloadedList) {
+            val date = remember(adBlockLastUpdated) {
+                DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(adBlockLastUpdated))
+            }
+            stringResource(KMR.strings.pref_webview_ad_block_status, adBlockCount, date)
+        } else {
+            stringResource(KMR.strings.pref_webview_ad_block_status_builtin, adBlockCount)
+        }
+        // KMK <--
+
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_network),
             preferenceItems = persistentListOf(
@@ -350,6 +375,31 @@ object SettingsAdvancedScreen : SearchableSettings {
                         context.toast(MR.strings.requires_app_restart)
                     },
                 ),
+                // KMK -->
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.adBlockWebView(),
+                    title = stringResource(KMR.strings.pref_webview_ad_block),
+                    subtitle = stringResource(KMR.strings.pref_webview_ad_block_summary),
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_webview_ad_block_update),
+                    subtitle = adBlockStatus,
+                    onClick = {
+                        scope.launch {
+                            try {
+                                adBlockCount = adBlocker.updateFromNetwork()
+                                context.toast(context.stringResource(KMR.strings.webview_ad_block_updated, adBlockCount))
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                logcat(LogPriority.ERROR, e)
+                                context.toast(
+                                    context.stringResource(KMR.strings.webview_ad_block_update_failed, e.message.orEmpty()),
+                                )
+                            }
+                        }
+                    },
+                ),
+                // KMK <--
             ),
         )
     }

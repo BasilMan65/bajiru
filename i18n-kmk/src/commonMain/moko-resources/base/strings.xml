@@ -256,4 +256,18 @@
     <string name="download_queue_move_group_to_bottom">Move group to bottom</string>
     <string name="download_queue_select_group">Select group</string>
     <string name="download_queue_cancel_group">Cancel group</string>
+    <!-- WebView ad blocker -->
+    <string name="pref_webview_ad_block">Block ads in WebView</string>
+    <string name="pref_webview_ad_block_summary">Blocks ad requests and pop-up windows, and asks before a page sends you to another site</string>
+    <string name="pref_webview_ad_block_update">Update ad blocklist</string>
+    <string name="pref_webview_ad_block_status">%1$d blocked domains, downloaded list from %2$s</string>
+    <string name="pref_webview_ad_block_status_builtin">%1$d blocked domains (built-in list). Tap to download the full list</string>
+    <string name="webview_ad_block_updated">Ad blocklist updated: %1$d domains</string>
+    <string name="webview_ad_block_update_failed">Couldn\'t update the ad blocklist: %1$s</string>
+    <string name="webview_ad_block_on">Ad blocker: on (%1$d blocked)</string>
+    <string name="webview_ad_block_off">Ad blocker: off</string>
+    <string name="webview_leave_site_title">Open another site?</string>
+    <string name="webview_leave_site_message">This page is trying to send you to %1$s. Ad scripts often do this right after a tap.</string>
+    <string name="action_open_site">Open</string>
+    <string name="action_stay_on_page">Stay here</string>
 </resources>

@@ -1,0 +1,83 @@
+# Built-in ad blocklist for the Komikku WebView (KMK).
+# One domain per line; a domain also blocks all of its subdomains.
+# Every entry is also listed in StevenBlack/hosts (https://github.com/StevenBlack/hosts).
+# Settings > Advanced > Update ad blocklist downloads the full list on top of this one.
+# Pop-under, redirect and push networks common on manga sites
+a-ads.com
+aclickads.com
+ad-maven.com
+adcash.com
+adnium.com
+adsco.re
+adskeeper.com
+adsterra.com
+adtng.com
+adxpansion.com
+bidvertiser.com
+clicksgear.com
+clickadu.com
+cpmstar.com
+ero-advertising.com
+evadav.com
+exdynsrv.com
+exoclick.com
+exosrv.com
+hilltopads.net
+juicyads.com
+magsrv.com
+mgid.com
+onclickads.net
+onclkds.com
+plugrush.com
+popads.net
+popcash.net
+popmyads.com
+propellerads.com
+propellerclick.com
+realsrv.com
+revcontent.com
+trafficjunky.net
+trafficstars.com
+tsyndicate.com
+yllix.com
+# Display ad exchanges and ad servers
+2mdn.net
+33across.com
+adcolony.com
+adform.net
+admixer.net
+adnxs.com
+adservice.google.com
+adsrvr.org
+adtelligent.com
+amazon-adsystem.com
+appnexus.com
+casalemedia.com
+contextweb.com
+criteo.com
+criteo.net
+districtm.io
+doubleclick.net
+e-planning.net
+googleadservices.com
+googlesyndication.com
+infolinks.com
+lijit.com
+openx.net
+outbrain.com
+pubmatic.com
+rubiconproject.com
+serving-sys.com
+sharethrough.com
+smartadserver.com
+taboola.com
+teads.tv
+vidoomy.com
+yieldmo.com
+zedo.com
+# Ad measurement and verification
+adsafeprotected.com
+doubleverify.com
+moatads.com
+quantserve.com
+scorecardresearch.com
