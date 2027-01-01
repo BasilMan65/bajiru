@@ -26,7 +26,10 @@ android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
-        applicationId = "app.komikku"
+        // KMK -->
+        // Bajiru has its own package, so it installs next to Komikku instead of replacing it
+        applicationId = "app.bajiru"
+        // KMK <--
 
         versionCode = 82
         versionName = "1.14.1"
